@@ -177,7 +177,12 @@ class _WeatherscreenState extends State<WeatherScreen> {
           children: [
             Row(
               children: [
-                
+                Expanded(child: TextField(
+                  controller: _searchCtr,
+                  decoration: InputDecoration(
+                    hintText: "Search"
+                  ),
+                ))
               ],
             )
           ],
