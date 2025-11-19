@@ -7,10 +7,10 @@ class WeatherScreen extends StatefulWidget {
   const WeatherScreen({super.key});
 
   @override
-  State<WeatherScreen> createState() => _WeatherscreenState();
+  State<WeatherScreen> createState() => _WeatherScreenState();
 }
 
-class _WeatherscreenState extends State<WeatherScreen> {
+class _WeatherScreenState extends State<WeatherScreen> {
   final _searchCtr = TextEditingController(text: "Dhaka");
   bool _loading = false;
   String? _error;
@@ -67,12 +67,7 @@ class _WeatherscreenState extends State<WeatherScreen> {
       final getGeoData = await geoLocation(city);
 
       final url = Uri.parse(
-        "https://api.open-meteo.com/v1/forecast"
-        "?latitude=${getGeoData.lat}&longitude=${getGeoData.long}"
-        "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
-        "&hourly=temperature_2m,weather_code,wind_speed_10m"
-        "&current=temperature_2m,wind_speed_10m,weather_code"
-        "&timezone=auto",
+        "https://api.open-meteo.com/v1/forecast?latitude=${getGeoData.lat}&longitude=${getGeoData.long}&daily=temperature_2m_max,temperature_2m_min,weather_code&hourly=temperature_2m,weather_code,wind_speed_10m&current=temperature_2m,wind_speed_10m,weather_code&timezone=auto",
       );
 
       final res = await http.get(url);
@@ -83,7 +78,7 @@ class _WeatherscreenState extends State<WeatherScreen> {
 
       final current = deData['current'] as Map<String, dynamic>;
 
-      final tempC = (current['temparature_2m'] as num).toDouble();
+      final tempC = (current['temperature_2m'] as num).toDouble();
       final windKph = (current['wind_speed_10m'] as num).toDouble();
       final wCode = (current['weather_code'] as num).toInt();
       final wText = current['weather_code'].toString();
@@ -105,13 +100,33 @@ class _WeatherscreenState extends State<WeatherScreen> {
         );
       }
 
+      final daily = deData['daily'] as Map<String, dynamic>;
+      final dTimes = List<String>.from(daily['time'] as List);
+      final hi = List<num>.from(daily['temperature_2m_max'] as List);
+      final lo = List<num>.from(daily['temperature_2m_min'] as List);
+      final dCodes = List<num>.from(daily['weather_code'] as List);
+
+      final outDaily = <_Daily>[];
+
+      for (var i = 0; i < dTimes.length; i++) {
+        outDaily.add(
+          _Daily(
+            DateTime.parse(dTimes[i]),
+            (hi[i]).toDouble(),
+            (lo[i]).toDouble(),
+            (dCodes[i]).toInt(),
+          ),
+        );
+      }
+
       setState(() {
         _resolvedCity = getGeoData.city;
         _tempC = tempC;
         _wCode = wCode;
-        _wText = wText;
+        _wText = _codeToText(wCode);
         _windKph = windKph;
         _hourlies = outHourly;
+        _dailies = outDaily;
       });
     } catch (e) {
       throw Exception(e.toString());
@@ -160,34 +175,190 @@ class _WeatherscreenState extends State<WeatherScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+      body: RefreshIndicator(
+        onRefresh: () => _fetch(_searchCtr.text),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
 
-            colors: [
-              Colors.blue,
-              Colors.blueAccent,
-              Colors.white70
-            ]
-          )
-        ),
-        child: ListView(
-          children: [
-            Row(
-              children: [
-                Expanded(child: TextField(
-                  controller: _searchCtr,
-                  decoration: InputDecoration(
-                    hintText: "Search"
+              colors: [Colors.blue, Colors.blueAccent, Colors.white70],
+            ),
+          ),
+          child: ListView(
+            children: [
+              SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtr,
+                      onSubmitted: (v) => _fetch(v),
+                      style: TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        labelText: "Enter city (e.g.. Dhaka)",
+                        labelStyle: TextStyle(color: Colors.white),
+
+                        enabledBorder: OutlineInputBorder(
+                          borderSide: BorderSide(
+                            color: Colors.white.withOpacity(0.5),
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: Colors.white),
+                        ),
+                      ),
+                    ),
                   ),
-                ))
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _loading ? null : () => _fetch(_searchCtr.text),
+                    child: Text("Go"),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 1),
+              if (_loading) const LinearProgressIndicator(),
+              if (_error != null)
+                Text(_error!, style: TextStyle(color: Colors.red)),
+
+              const SizedBox(height: 8),
+              Column(
+                children: [
+                  Text(
+                    "MY LOCATION",
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    _resolvedCity ?? 'Bangladesh',
+                    style: TextStyle(fontSize: 20, color: Colors.white),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_tempC != null) ...[
+                Center(
+                  child: Text(
+                    "${_tempC!.toStringAsFixed(0)}°C",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 96,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
               ],
-            )
-          ],
+              if (_windKph != null)
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Text(
+                      "Sunny conditions likely through today, Wind up to ${_windKph}km/h",
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              if (_hourlies.isNotEmpty)
+                Card(
+                  color: Colors.white,
+                  child: SizedBox(
+                    height: 112,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      itemBuilder: (_, i) {
+                        final h = _hourlies[i];
+                        final label = i == 0 ? "Now" : h.t.hour.toString();
+                        return Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(label),
+                            Icon(_codeToIcon(h.code)),
+                            Text("${h.temp.toStringAsFixed(0)}°C"),
+                          ],
+                        );
+                      },
+                      itemCount: _hourlies.length,
+                    ),
+                  ),
+                ),
+
+              if (_dailies.isNotEmpty)
+                Card(
+                  color: Colors.white,
+                  child: Column(
+                    children: [
+                      Text(
+                        "10-Day Forecast",
+                        style: TextStyle(
+                          color: Colors.black,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(
+                        height: 112,
+                        child: ListView.separated(
+                          scrollDirection: Axis.vertical,
+                          separatorBuilder:
+                              (_, __) => const SizedBox(width: 12),
+                          itemBuilder: (_, i) {
+                            final d = _dailies[i];
+                            final label =
+                                i == 0
+                                    ? "Today"
+                                    : [
+                                      'Mon',
+                                      'Tue',
+                                      'Wed',
+                                      'Thu',
+                                      'Fri',
+                                      'Sat',
+                                      'Sun',
+                                    ][d.t.weekday - 1];
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(label),
+                                SizedBox(width: 50),
+                                Icon(_codeToIcon(d.code)),
+                                SizedBox(width: 50),
+                                Container(
+                                  height: 8,
+                                  width: 60,
+                                  child: LinearProgressIndicator(
+                                    minHeight: 8,
+                                    value: ((d._hi - d._lo) / 50).clamp(
+                                      0.0,
+                                      1.0,
+                                    ),
+                                    color: Colors.orange,
+                                    backgroundColor: Colors.transparent,
+                                  ),
+                                ),
+                                SizedBox(width: 50),
+                                Text(
+                                  "${d._hi.toStringAsFixed(0)}°  ${d._lo.toStringAsFixed(0)}°",
+                                ),
+                              ],
+                            );
+                          },
+                          itemCount: _dailies.length,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
-      ));
+      ),
+    );
   }
 }
 
@@ -201,8 +372,9 @@ class _Hourly {
 
 class _Daily {
   final DateTime t;
-  final double temp;
+  final double _hi;
+  final double _lo;
   final int code;
 
-  _Daily(this.t, this.temp, this.code);
+  _Daily(this.t, this._hi, this._lo, this.code);
 }
